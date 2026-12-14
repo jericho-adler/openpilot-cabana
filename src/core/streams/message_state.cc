@@ -30,12 +30,15 @@ void MessageState::init(const uint8_t* new_data, uint8_t data_size, double curre
   bit_change_ts_.fill({});
   std::memset(bit_flips.data(), 0, sizeof(bit_flips));
 
-  // Preserve suppressed mask for [0, size); clear the tail
+  // Preserve suppressed mask and hunt marks for [0, size); clear the tail
   std::memset(suppressed_mask.data() + size, 0, MAX_CAN_LEN - size);
+  std::memset(hunt_base_.data() + size, 0, MAX_CAN_LEN - size);
+  std::memset(hunt_new_.data() + size, 0, MAX_CAN_LEN - size);
   updateCombinedMask();
 }
 
-void MessageState::update(const uint8_t* new_data, uint8_t data_size, double current_ts, double manual_freq, bool is_seek) {
+void MessageState::update(const uint8_t* new_data, uint8_t data_size, double current_ts, double manual_freq,
+                          bool is_seek, HuntPhase hunt) {
   const uint8_t new_size = std::min<uint8_t>(data_size, MAX_CAN_LEN);
   if (size != new_size) {
     init(new_data, new_size, current_ts);
@@ -60,6 +63,13 @@ void MessageState::update(const uint8_t* new_data, uint8_t data_size, double cur
         const int bit = 7 - std::countr_zero(bits);
         bit_flips[i][bit]++;
         bts[bit] = current_ts;
+      }
+
+      // Find a Signal. Muted bits are not news.
+      if (hunt == HuntPhase::Baseline) {
+        hunt_base_[i] |= xor_bits;
+      } else if (hunt == HuntPhase::Watch) {
+        hunt_new_[i] |= xor_bits & ~hunt_base_[i] & ~mask_[i];
       }
 
       // Pattern analysis only for unmasked bits
@@ -164,6 +174,11 @@ void MessageState::unmuteActiveBits() {
   updateCombinedMask();
 }
 
+void MessageState::resetHunt(bool keep_baseline) {
+  hunt_new_.fill(0);
+  if (!keep_baseline) hunt_base_.fill(0);
+}
+
 BytePatternInfo MessageState::bytePattern(int byte_idx) const {
   if (byte_idx < 0 || byte_idx >= size) return {};
   const auto& a = analysis[byte_idx];
@@ -215,8 +230,12 @@ void MessageSnapshot::updateFrom(const MessageState& s) {
   std::memcpy(data.data(), s.data.data(), size);
   std::memcpy(bit_flips.data(), s.bit_flips.data(), size * sizeof(bit_flips[0]));
   std::memcpy(mask.data(), s.combinedMask().data(), size);
+  std::memcpy(hunt_base.data(), s.huntBaseline().data(), size);
+  std::memcpy(hunt_new.data(), s.huntNew().data(), size);
+  new_bits = 0;
   for (int i = 0; i < size; ++i) {
     patterns_[i] = s.bytePattern(i);
+    new_bits += std::popcount(hunt_new[i]);
   }
 }
 

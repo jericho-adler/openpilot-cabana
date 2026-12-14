@@ -29,6 +29,8 @@ class BinaryModel : public QAbstractTableModel {
     QList<const dbc::Signal*> signal_list;
     float intensity = 0.0f;
     uint32_t last_flips = 0;
+    bool is_new = false;       // Find a Signal: changed while watching, not in the baseline
+    bool in_baseline = false;  // Find a Signal: changed while the baseline was recorded
 
     struct Borders {
       uint8_t left : 1, right : 1, top : 1, bottom : 1;

@@ -12,7 +12,9 @@ class MessageModel : public QAbstractTableModel {
   Q_OBJECT
 
  public:
-  enum Column { NAME = 0, SOURCE, ADDRESS, NODE, FREQ, COUNT, DATA, MAX_COLUMN };
+  // NEW comes after DATA so the column numbers saved by earlier versions keep their meaning;
+  // MessageList shows it before Bytes.
+  enum Column { NAME = 0, SOURCE, ADDRESS, NODE, FREQ, COUNT, DATA, NEW, MAX_COLUMN };
 
   struct Item {
     MessageId id;
@@ -21,6 +23,7 @@ class MessageModel : public QAbstractTableModel {
     const MessageSnapshot* data = nullptr;
     QString address_hex;
     bool is_active = false;
+    int new_bits = 0;  // Find a Signal: bits that changed while watching, as of the last sort
     mutable float last_freq = -1.0f;
     mutable QString freq_str;
   };
@@ -50,6 +53,8 @@ class MessageModel : public QAbstractTableModel {
   // Mutators / slots
   void setFilterStrings(const QMap<int, QString>& filters);
   void setInactiveMessagesVisible(bool show);
+  // While watching for changes, messages with new bits go to the top of the list.
+  void setNewBitsFirst(bool on);
   void onSnapshotsUpdated(const std::set<MessageId>* ids, bool needs_rebuild);
   void rebuild();
 
@@ -77,6 +82,7 @@ class MessageModel : public QAbstractTableModel {
   std::vector<CompiledFilter> compiled_filters_;
   bool has_dynamic_filters_ = false;
   bool show_inactive_ = true;
+  bool new_bits_first_ = false;
   int sort_column_ = 0;
   Qt::SortOrder sort_order_ = Qt::AscendingOrder;
   int sort_threshold_ = 0;

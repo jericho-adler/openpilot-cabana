@@ -231,6 +231,14 @@ bool BinaryModel::updateRowCells(int row, const MessageSnapshot* msg, const std:
 
     QColor heat_color = calculateBitHeatColor(item, row_flips[j], is_masked, log_max, is_light_theme, base_bg, decay_factor);
     row_dirty |= updateItem(row, j, bit_val, heat_color);
+
+    const bool is_new = (msg->hunt_new[row] >> (7 - j)) & 1;
+    const bool in_baseline = (msg->hunt_base[row] >> (7 - j)) & 1;
+    if (item.is_new != is_new || item.in_baseline != in_baseline) {
+      item.is_new = is_new;
+      item.in_baseline = in_baseline;
+      row_dirty = true;
+    }
   }
 
   // Update Hex Value column
@@ -332,7 +340,14 @@ QVariant BinaryModel::headerData(int section, Qt::Orientation orientation, int r
 QVariant BinaryModel::data(const QModelIndex& index, int role) const {
   if (role == Qt::ToolTipRole) {
     const auto *item = getItem(index);
-    return item && !item->signal_list.empty() ? formatSignalToolTip(item->signal_list.back()) : QVariant();
+    if (!item) return {};
+    QString tip = !item->signal_list.empty() ? formatSignalToolTip(item->signal_list.back()) : QString();
+    if (item->is_new) {
+      tip += (tip.isEmpty() ? "" : "<br />") + tr("<b>New</b>: changed while watching, not in the baseline");
+    } else if (item->in_baseline) {
+      tip += (tip.isEmpty() ? "" : "<br />") + tr("Changed during the baseline");
+    }
+    return tip.isEmpty() ? QVariant() : tip;
   }
   return QVariant();
 }

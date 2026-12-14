@@ -22,6 +22,8 @@ Originally developed as the CAN analysis tool for **[openpilot](https://github.c
 - **CAN FD** — frames up to 64 bytes
 - **DBC editor** — full editing with undo/redo, value tables, and CSV export
 
+Two tools help with signals nobody has mapped yet. **Find a Signal** (above the message list) learns which bits change on their own while the car is still, then rings the bits that change when you do one thing, such as pressing the brake, and moves their messages to the top of the list. **Guided Capture** (Tools menu) walks you through one action at a time with timed prompts, saves the recording, and finds the bit or value that followed your steps. The [walkthrough](WALKTHROUGH.md) takes you through both with `--pretend-car`, a pretend car that needs no hardware.
+
 ### Supported Sources
 
 | Source | Description |
@@ -104,6 +106,8 @@ Options:
   -h, --help                     Displays help on commandline options.
   --help-all                     Displays help including Qt specific options.
   --demo                         use a demo route instead of providing your own
+  --pretend-car                  a pretend car that follows Find a Signal and Guided
+                                 Capture, to try them without hardware
   --auto                         Auto load the route from the best available source (no video):
                                  internal, openpilotci, comma_api, car_segments, testing_closet
   --qcam                         load qcamera

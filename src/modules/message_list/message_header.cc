@@ -88,7 +88,7 @@ QSize MessageHeader::sizeHint() const {
 
 QString MessageHeader::getFilterTooltip(int col) const {
   if (col == MessageModel::Column::SOURCE || col == MessageModel::Column::ADDRESS ||
-      col == MessageModel::Column::FREQ || col == MessageModel::Column::COUNT) {
+      col == MessageModel::Column::FREQ || col == MessageModel::Column::COUNT || col == MessageModel::Column::NEW) {
     QString tooltip =
         tr("<b>Range Filter</b><br>"
            "• Single value: <i>10</i><br>"

@@ -2,12 +2,15 @@
 
 #include <QCheckBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QMenu>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "common.h"
+#include "common/timing.h"
 #include "core/commands/commands.h"
 #include "modules/settings/settings.h"
 #include "modules/system/stream_manager.h"
@@ -36,9 +39,17 @@ MessageList::MessageList(QWidget* parent) : QWidget(parent) {
   header_->blockSignals(false);
   header_->setSortIndicator(MessageModel::Column::NAME, Qt::AscendingOrder);
 
-  restoreHeaderState(settings.message_header_state);
+  const bool restored = restoreHeaderState(settings.message_header_state);
+  // The New column came after the saved layouts: show it, narrow, right after ID so it is in view.
+  if (!restored || settings.message_header_state.isEmpty() ||
+      header_->visualIndex(MessageModel::Column::NEW) == header_->count() - 1) {
+    header_->moveSection(header_->visualIndex(MessageModel::Column::NEW),
+                         header_->visualIndex(MessageModel::Column::ADDRESS) + 1);
+    header_->resizeSection(MessageModel::Column::NEW, 48);
+  }
 
   main_layout->addWidget(createToolBar());
+  main_layout->addWidget(createHuntBar());
   main_layout->addWidget(table_);
 
   setWhatsThis(tr(R"(
@@ -96,12 +107,84 @@ QWidget* MessageList::createToolBar() {
   return toolbar;
 }
 
+QWidget* MessageList::createHuntBar() {
+  QWidget* bar = new QWidget(this);
+  QVBoxLayout* rows = new QVBoxLayout(bar);
+  rows->setContentsMargins(0, 2, 0, 0);
+  rows->setSpacing(2);
+  QHBoxLayout* layout = new QHBoxLayout();
+  layout->setSpacing(style()->pixelMetric(QStyle::PM_ToolBarItemSpacing));
+  rows->addLayout(layout);
+
+  layout->addWidget(new QLabel(tr("<b>Find a signal:</b>"), bar));
+  layout->addWidget(hunt_baseline_btn_ = new QPushButton(tr("1 \u00b7 Record baseline"), bar));
+  hunt_baseline_btn_->setToolTip(
+      tr("Record Baseline\n"
+         "Keep the car still for a few seconds. Every bit that changes now\n"
+         "changes on its own (counters, checksums, noise) and is left out later."));
+  layout->addWidget(hunt_watch_btn_ = new QPushButton(tr("2 \u00b7 Watch for changes"), bar));
+  hunt_watch_btn_->setToolTip(
+      tr("Watch for Changes\n"
+         "Then do one thing: press the brake, turn the wheel, flick a stalk.\n"
+         "Bits that change now and did not change in the baseline are outlined,\n"
+         "and their messages move to the top of the list with a count in the New column."));
+  layout->addWidget(hunt_reset_btn_ = new QPushButton(tr("Reset"), bar));
+  hunt_reset_btn_->setToolTip(tr("Forget the baseline and the new bits"));
+  for (auto* b : {hunt_baseline_btn_, hunt_watch_btn_, hunt_reset_btn_}) {
+    b->setFocusPolicy(Qt::NoFocus);
+    b->setCheckable(b != hunt_reset_btn_);
+  }
+
+  layout->addStretch(1);
+
+  hunt_hint_ = new QLabel(bar);
+  hunt_hint_->setForegroundRole(QPalette::PlaceholderText);
+  hunt_hint_->setWordWrap(true);
+  rows->addWidget(hunt_hint_);
+
+  hunt_timer_ = new QTimer(this);
+  hunt_timer_->setInterval(500);
+  connect(hunt_timer_, &QTimer::timeout, this, &MessageList::updateHuntBar);
+  connect(hunt_baseline_btn_, &QPushButton::clicked, this,
+          []() { StreamManager::stream()->startHunt(HuntPhase::Baseline); });
+  connect(hunt_watch_btn_, &QPushButton::clicked, this, []() { StreamManager::stream()->startHunt(HuntPhase::Watch); });
+  connect(hunt_reset_btn_, &QPushButton::clicked, this, []() { StreamManager::stream()->startHunt(HuntPhase::Idle); });
+  updateHuntBar();
+  return bar;
+}
+
+void MessageList::updateHuntBar() {
+  auto* stream = StreamManager::stream();
+  const HuntPhase phase = stream->huntPhase();
+  const double secs = (nanos_since_boot() - stream->huntStartedNs()) / 1e9;
+  hunt_baseline_btn_->setChecked(phase == HuntPhase::Baseline);
+  hunt_watch_btn_->setChecked(phase == HuntPhase::Watch);
+  hunt_reset_btn_->setEnabled(phase != HuntPhase::Idle);
+  switch (phase) {
+    case HuntPhase::Baseline:
+      hunt_hint_->setText(
+          tr("Learning what changes on its own\u2026 %1 s. Don't touch anything.").arg(secs, 0, 'f', 0));
+      break;
+    case HuntPhase::Watch:
+      hunt_hint_->setText(tr("Watching\u2026 %1 s. Do one thing now: new bits rise to the top.").arg(secs, 0, 'f', 0));
+      break;
+    default: hunt_hint_->setText(tr("Baseline first (car still), then watch while you do one thing.")); break;
+  }
+  model_->setNewBitsFirst(phase == HuntPhase::Watch);
+  if (phase == HuntPhase::Idle) {
+    hunt_timer_->stop();
+  } else if (!hunt_timer_->isActive()) {
+    hunt_timer_->start();
+  }
+}
+
 void MessageList::setupConnections() {
   connect(menu_, &QMenu::aboutToShow, this, &MessageList::onMenuAboutToShow);
   connect(header_, &MessageHeader::customContextMenuRequested, this, &MessageList::onHeaderContextMenuRequested);
   connect(table_->horizontalScrollBar(), &QScrollBar::valueChanged, header_, &MessageHeader::updateHeaderPositions);
   connect(&StreamManager::instance(), &StreamManager::snapshotsUpdated, model_, &MessageModel::onSnapshotsUpdated);
   connect(&StreamManager::instance(), &StreamManager::streamChanged, this, &MessageList::resetState);
+  connect(&StreamManager::instance(), &StreamManager::huntChanged, this, &MessageList::updateHuntBar);
   connect(GetDBC(), &dbc::Manager::DBCFileChanged, model_, &MessageModel::rebuild);
   connect(UndoStack::instance(), &QUndoStack::indexChanged, model_, &MessageModel::rebuild);
   connect(table_->selectionModel(), &QItemSelectionModel::currentChanged, this, &MessageList::onCurrentChanged);
@@ -145,6 +228,7 @@ void MessageList::resetState() {
 
   unmute_all_btn_->setText(tr("Unmute All"));
   unmute_all_btn_->setEnabled(false);
+  updateHuntBar();
 
   updateTitle();
   table_->scrollToTop();

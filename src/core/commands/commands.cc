@@ -67,7 +67,7 @@ void AddSigCommand::redo() {
     msg_created = true;
     GetDBC()->updateMsg(id, GetDBC()->newMsgName(id), StreamManager::stream()->snapshot(id)->size, "", "");
   }
-  signal.name = GetDBC()->newSignalName(id);
+  if (signal.name.isEmpty()) signal.name = GetDBC()->newSignalName(id);
   signal.max = std::pow(2, signal.size) - 1;
   GetDBC()->addSignal(id, signal);
 }

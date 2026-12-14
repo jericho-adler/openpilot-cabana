@@ -70,6 +70,21 @@ void MessageBytesDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
     painter->setFont(label_font);
     painter->drawText(option.rect.adjusted(8, 0, -8, -3), Qt::AlignRight | Qt::AlignBottom, item->is_msb ? "M" : "L");
   }
+
+  // 5. Find a Signal: a cyan ring round bits that changed only while watching,
+  // a short line under bits that changed during the baseline
+  if (!is_hex && item->is_new) {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setPen(QPen(QColor(34, 211, 238), 2.5));
+    painter->setBrush(Qt::NoBrush);
+    painter->drawRoundedRect(QRectF(option.rect).adjusted(3, 3, -3, -3), 4, 4);
+    painter->restore();
+  } else if (!is_hex && item->in_baseline) {
+    const QRect r = option.rect;
+    painter->fillRect(r.left() + r.width() / 3, r.bottom() - 3, r.width() / 3, 2,
+                      option.palette.color(QPalette::PlaceholderText));
+  }
 }
 
 void MessageBytesDelegate::drawSignalCell(QPainter* painter, const QStyleOptionViewItem& option,

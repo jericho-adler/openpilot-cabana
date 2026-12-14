@@ -3,6 +3,7 @@
 
 #include "core/streams/device_stream.h"
 #include "core/streams/panda_stream.h"
+#include "core/streams/pretend_car_stream.h"
 #include "core/streams/replay_stream.h"
 #include "core/streams/socket_can_stream.h"
 #include "mainwin.h"
@@ -12,6 +13,7 @@
 
 static AbstractStream* createStream(QCommandLineParser& p, QApplication* app) {
   if (p.isSet("msgq") || p.isSet("zmq")) return new DeviceStream(app, p.value("zmq"));
+  if (p.isSet("pretend-car")) return new PretendCarStream(app);
 
   if (p.isSet("panda") || p.isSet("panda-serial")) {
     try {
@@ -57,6 +59,7 @@ int main(int argc, char* argv[]) {
   parser.addPositionalArgument("route", "the drive to replay. find your drives at connect.comma.ai");
   parser.addOptions({
       {"demo", "use a demo route instead of providing your own"},
+      {"pretend-car", "a pretend car that follows Find a Signal and Guided Capture, to try them without hardware"},
       {"auto", "Auto load the route from the best available source (no video)"},
       {"qcam", "load qcamera"},
       {"ecam", "load wide road camera"},

@@ -23,9 +23,14 @@ static const QString& getHexCached(uint32_t addr) {
 MessageModel::MessageModel(QObject* parent) : QAbstractTableModel(parent) {}
 
 QVariant MessageModel::headerData(int section, Qt::Orientation orientation, int role) const {
-  if (orientation != Qt::Horizontal || role != Qt::DisplayRole) return {};
+  if (orientation != Qt::Horizontal) return {};
 
-  static const QStringList headers = {"Name", "Bus", "ID", "Node", "Freq", "Count", "Bytes"};
+  if (role == Qt::ToolTipRole && section == Column::NEW) {
+    return tr("Find a Signal: bits that changed while watching but not during the baseline");
+  }
+  if (role != Qt::DisplayRole) return {};
+
+  static const QStringList headers = {"Name", "Bus", "ID", "Node", "Freq", "Count", "Bytes", "New"};
   return (section >= 0 && section < headers.size()) ? headers[section] : QVariant();
 }
 
@@ -42,6 +47,7 @@ QVariant MessageModel::data(const QModelIndex& index, int role) const {
       case Column::FREQ: return formatFreq(item);
       case Column::COUNT: return item.data ? QString::number(item.data->count) : NA;
       case Column::DATA: return item.data ? "" : NA;
+      case Column::NEW: return item.data && item.data->new_bits ? QString::number(item.data->new_bits) : QString();
       default: return {};
     }
   }
@@ -75,6 +81,12 @@ void MessageModel::setInactiveMessagesVisible(bool show) {
   rebuild();
 }
 
+void MessageModel::setNewBitsFirst(bool on) {
+  if (new_bits_first_ == on) return;
+  new_bits_first_ = on;
+  rebuild();
+}
+
 void MessageModel::setFilterStrings(const QMap<int, QString>& filters) {
   filters_ = filters;
   compiled_filters_.clear();
@@ -83,13 +95,14 @@ void MessageModel::setFilterStrings(const QMap<int, QString>& filters) {
 
   for (auto it = filters.cbegin(); it != filters.cend(); ++it) {
     const int col = it.key();
-    if (col == Column::FREQ || col == Column::COUNT || col == Column::DATA) {
+    if (col == Column::FREQ || col == Column::COUNT || col == Column::DATA || col == Column::NEW) {
       has_dynamic_filters_ = true;
     }
 
     CompiledFilter compiled{.column = col, .text = it.value()};
     // Pre-parse numeric/range columns once; invalid ranges stay unset and fail during matching.
-    if (col == Column::SOURCE || col == Column::ADDRESS || col == Column::FREQ || col == Column::COUNT) {
+    if (col == Column::SOURCE || col == Column::ADDRESS || col == Column::FREQ || col == Column::COUNT ||
+        col == Column::NEW) {
       compiled.range = parseFilter(it.value(), col == Column::ADDRESS ? 16 : 10);
     }
     compiled_filters_.push_back(std::move(compiled));
@@ -149,6 +162,13 @@ void MessageModel::onSnapshotsUpdated(const std::set<MessageId>* ids, bool needs
     return;
   }
 
+  // A message just got new bits: move it up now rather than at the next rebuild.
+  if (new_bits_first_ &&
+      std::ranges::any_of(items_, [](const Item& i) { return i.data && i.data->new_bits != i.new_bits; })) {
+    rebuild();
+    return;
+  }
+
   for (int i = 0; i < items_.size(); ++i) {
     if (!ids || ids->contains(items_[i].id)) {
       auto& item = items_[i];
@@ -158,8 +178,8 @@ void MessageModel::onSnapshotsUpdated(const std::set<MessageId>* ids, bool needs
         // Active state changed — repaint entire row (text appearance changes)
         emit dataChanged(index(i, 0), index(i, Column::MAX_COLUMN - 1));
       } else {
-        // Only dynamic columns changed (freq, count, bytes)
-        emit dataChanged(index(i, Column::FREQ), index(i, Column::DATA));
+        // Only dynamic columns changed (freq, count, bytes, new)
+        emit dataChanged(index(i, Column::FREQ), index(i, Column::NEW));
       }
     }
   }
@@ -190,6 +210,7 @@ std::vector<MessageModel::Item> MessageModel::fetchItems() {
         .data = data,
         .address_hex = addr_hex,
         .is_active = data && data->is_active,
+        .new_bits = data ? data->new_bits : 0,
     };
 
     if (matchesFilter(item, msg)) {
@@ -252,13 +273,14 @@ bool MessageModel::matchesFilter(const MessageModel::Item& item, const dbc::Msg*
         if (item.address_hex.contains(txt, Qt::CaseInsensitive)) continue;
         [[fallthrough]];
 
-      default: {  // SOURCE, FREQ, COUNT, and ADDRESS range
+      default: {  // SOURCE, FREQ, COUNT, NEW, and ADDRESS range
         if (!filter.range) return false;
 
         const auto& r = *filter.range;
         const double val = (col == Column::SOURCE)    ? static_cast<double>(item.id.source)
                            : (col == Column::ADDRESS) ? static_cast<double>(item.id.address)
                            : (col == Column::FREQ)    ? (item.data ? item.data->freq : -1.0)
+                           : (col == Column::NEW)     ? static_cast<double>(item.new_bits)
                                                       : (item.data ? static_cast<double>(item.data->count) : -1.0);
 
         if (r.is_exact ? (std::abs(val - r.min) > 0.001) : (val < r.min || val > r.max)) return false;
@@ -297,7 +319,13 @@ void MessageModel::sortItems(std::vector<MessageModel::Item>& items) const {
         return std::pair(count, i.id);
       });
       break;
+    case Column::NEW: std::ranges::sort(items, comp, [](const Item& i) { return std::pair(i.new_bits, i.id); }); break;
     default: break;
+  }
+
+  // Watching for changes: most new bits first, otherwise in the order chosen above.
+  if (new_bits_first_) {
+    std::ranges::stable_sort(items, std::ranges::greater{}, &Item::new_bits);
   }
 }
 

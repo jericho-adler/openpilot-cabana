@@ -54,6 +54,7 @@ class MainWindow : public QMainWindow {
   void setOption();
   void findSimilarBits();
   void findSignal();
+  void guidedCapture();
   void undoStackCleanChanged(bool clean);
   void onlineHelp();
   void toggleFullScreen();

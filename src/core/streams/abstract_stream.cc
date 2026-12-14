@@ -87,7 +87,7 @@ void AbstractStream::processNewMessage(const MessageId& id, uint64_t mono_ns, co
     state.init(data, size, sec);
     state.setDbcMask(getMask(id));
   } else {
-    state.update(data, size, sec);
+    state.update(data, size, sec, 0, false, shared_state_.hunt_phase);
   }
 
   if (!state.dirty) {
@@ -342,4 +342,22 @@ void AbstractStream::clearSuppressed() {
   for (auto& [id, m] : shared_state_.master_state) {
     m.unmuteActiveBits();
   }
+}
+
+void AbstractStream::startHunt(HuntPhase phase) {
+  {
+    std::lock_guard lk(mutex_);
+    shared_state_.hunt_phase = phase;
+    for (auto& [id, m] : shared_state_.master_state) {
+      m.resetHunt(phase == HuntPhase::Watch);
+      if (!m.dirty) {
+        m.dirty = true;
+        shared_state_.dirty_ids.insert(id);
+      }
+    }
+  }
+  hunt_phase_ = phase;
+  hunt_started_ns_ = nanos_since_boot();
+  commitSnapshots();  // show the cleared marks now, even while paused
+  emit huntChanged(phase);
 }

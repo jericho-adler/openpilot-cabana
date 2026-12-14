@@ -40,6 +40,7 @@ class Settings : public QObject {
   QByteArray window_state;
   QStringList recent_files;
   QByteArray message_header_state;
+  QByteArray guided_custom_items;  // Guided Capture items the user added, as JSON
   DragDirection drag_direction = MsbFirst;
 
   // Last opened stream options and parameters

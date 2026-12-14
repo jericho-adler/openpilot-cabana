@@ -10,6 +10,10 @@ constexpr int MAX_CAN_LEN = 64;
 
 enum class DataPattern : uint8_t { None = 0, Increasing, Decreasing, Toggle, RandomlyNoisy };
 
+// Find a Signal: first record a baseline of the bits that change on their own,
+// then watch for bits that change for the first time while the user does one thing.
+enum class HuntPhase : uint8_t { Idle = 0, Baseline, Watch };
+
 struct BytePatternInfo {
   DataPattern pattern = DataPattern::None;
   double last_change_ts = 0.0;
@@ -18,8 +22,13 @@ struct BytePatternInfo {
 class MessageState {
  public:
   void init(const uint8_t* new_data, uint8_t data_size, double current_ts);
-  void update(const uint8_t* new_data, uint8_t data_size, double current_ts, double manual_freq = 0, bool is_seek = false);
+  void update(const uint8_t* new_data, uint8_t data_size, double current_ts, double manual_freq = 0,
+              bool is_seek = false, HuntPhase hunt = HuntPhase::Idle);
   BytePatternInfo bytePattern(int byte_idx) const;
+  // Forget the bits marked new while watching, and with keep_baseline false the baseline too.
+  void resetHunt(bool keep_baseline);
+  const auto& huntBaseline() const { return hunt_base_; }
+  const auto& huntNew() const { return hunt_new_; }
   const auto& combinedMask() const { return mask_; }
   void setDbcMask(const std::vector<uint8_t>& mask);
   size_t muteActiveBits();
@@ -58,6 +67,8 @@ class MessageState {
   std::array<uint8_t, MAX_CAN_LEN> dbc_mask_ = {};
   std::array<uint8_t, MAX_CAN_LEN> suppressed_mask = {};
   std::array<uint8_t, MAX_CAN_LEN> mask_ = {};  // Precomputed dbc_mask_ | suppressed_mask
+  std::array<uint8_t, MAX_CAN_LEN> hunt_base_ = {};  // Bits that changed while the baseline was recorded
+  std::array<uint8_t, MAX_CAN_LEN> hunt_new_ = {};   // Bits that changed while watching, but not in the baseline
 };
 
 class MessageSnapshot {
@@ -76,6 +87,9 @@ class MessageSnapshot {
   std::array<uint32_t, MAX_CAN_LEN> colors = {0};
   std::array<std::array<uint32_t, 8>, MAX_CAN_LEN> bit_flips = {{}};
   std::array<uint8_t, MAX_CAN_LEN> mask = {0};
+  std::array<uint8_t, MAX_CAN_LEN> hunt_base = {0};
+  std::array<uint8_t, MAX_CAN_LEN> hunt_new = {0};
+  int new_bits = 0;  // Number of bits set in hunt_new
 
  private:
   std::array<BytePatternInfo, MAX_CAN_LEN> patterns_ = {};

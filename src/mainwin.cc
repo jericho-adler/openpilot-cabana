@@ -13,8 +13,8 @@
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
-#include "core/streams/device_stream.h"
 #include "core/commands/commands.h"
+#include "core/streams/device_stream.h"
 #include "modules/dbc/dbc_controller.h"
 #include "modules/dbc/export.h"
 #include "modules/settings/settings_dialog.h"
@@ -24,6 +24,7 @@
 #include "modules/system/system_relay.h"
 #include "replay/include/http.h"
 #include "tools/findsignal.h"
+#include "tools/guided_capture.h"
 #include "widgets/guide_overlay.h"
 
 MainWindow::MainWindow(AbstractStream* stream, const QString& dbc_file) : QMainWindow() {
@@ -150,6 +151,7 @@ void MainWindow::createToolsMenu() {
   tools_menu_ = menuBar()->addMenu(tr("&Tools"));
   tools_menu_->addAction(tr("Find &Similar Bits"), this, &MainWindow::findSimilarBits);
   tools_menu_->addAction(tr("&Find Signal"), this, &MainWindow::findSignal);
+  tools_menu_->addAction(tr("&Guided Capture..."), this, &MainWindow::guidedCapture);
 }
 
 void MainWindow::createHelpMenu() {
@@ -416,6 +418,18 @@ void MainWindow::findSimilarBits() {
 void MainWindow::findSignal() {
   FindSignalDlg* dlg = new FindSignalDlg(this);
   connect(dlg, &FindSignalDlg::openMessage, message_list_, &MessageList::selectMessage);
+  dlg->show();
+}
+
+void MainWindow::guidedCapture() {
+  // One at a time: a second window would run a second capture against the same pretend driver
+  if (auto* open = findChild<GuidedCaptureDlg*>()) {
+    open->raise();
+    open->activateWindow();
+    return;
+  }
+  auto* dlg = new GuidedCaptureDlg(this);
+  connect(dlg, &GuidedCaptureDlg::openMessage, message_list_, &MessageList::selectMessage);
   dlg->show();
 }
 

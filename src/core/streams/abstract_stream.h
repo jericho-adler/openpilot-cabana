@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <condition_variable>
 #include <cstring>
 #include <memory>
@@ -76,6 +77,18 @@ class AbstractStream : public QObject {
   void clearSuppressed();
   void suppressDefinedSignals(bool suppress);
 
+  // Find a Signal. Baseline forgets earlier marks and starts learning which bits change on
+  // their own; Watch keeps that baseline and marks the bits that change for the first time;
+  // Idle forgets both.
+  void startHunt(HuntPhase phase);
+  HuntPhase huntPhase() const { return hunt_phase_.load(); }
+  uint64_t huntStartedNs() const { return hunt_started_ns_.load(); }  // nanos_since_boot() when the phase began
+
+  // Guided Capture tells the stream which kind of step is running (0 none, 1 rest, 2 do).
+  // Real buses ignore it; the pretend car's driver acts it out.
+  void setGuidedAction(int kind) { guided_action_ = kind; }
+  int guidedAction() const { return guided_action_.load(); }
+
  signals:
   void paused();
   void resume();
@@ -86,6 +99,7 @@ class AbstractStream : public QObject {
   void snapshotsUpdated(const std::set<MessageId>* ids, bool needs_rebuild);
   void sourcesUpdated(const SourceSet& s);
   void qLogLoaded(std::shared_ptr<LogReader> qlog);
+  void huntChanged(HuntPhase phase);
 
  protected:
   SourceSet sources_;
@@ -121,6 +135,7 @@ class AbstractStream : public QObject {
     std::unordered_map<MessageId, std::vector<uint8_t>> masks;
     bool mute_defined_signals = false;
     bool seek_finished = false;
+    HuntPhase hunt_phase = HuntPhase::Idle;
   };
 
   std::mutex mutex_;
@@ -135,6 +150,10 @@ class AbstractStream : public QObject {
   std::unordered_map<MessageId, TimeIndex<const CanEvent*>> time_index_map_;
 
   double last_activity_update_ms_ = 0;
+
+  std::atomic<HuntPhase> hunt_phase_{HuntPhase::Idle};
+  std::atomic<uint64_t> hunt_started_ns_{0};
+  std::atomic<int> guided_action_{0};
 };
 
 class DummyStream : public AbstractStream {

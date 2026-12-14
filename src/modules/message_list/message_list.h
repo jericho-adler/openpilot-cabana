@@ -8,8 +8,10 @@
 #include "message_table.h"
 
 class QCheckBox;
+class QLabel;
 class QMenu;
 class QPushButton;
+class QTimer;
 class ToolButton;
 
 class MessageList : public QWidget {
@@ -29,6 +31,8 @@ class MessageList : public QWidget {
  protected:
   // Construction helpers
   QWidget* createToolBar();
+  QWidget* createHuntBar();
+  void updateHuntBar();
   void setupConnections();
   // State management
   void resetState();
@@ -50,4 +54,10 @@ class MessageList : public QWidget {
   ToolButton* unmute_all_btn_;
   QCheckBox* suppress_defined_signals_;
   QMenu* menu_;
+  // Find a Signal
+  QPushButton* hunt_baseline_btn_;
+  QPushButton* hunt_watch_btn_;
+  QPushButton* hunt_reset_btn_;
+  QLabel* hunt_hint_;
+  QTimer* hunt_timer_;
 };

@@ -49,6 +49,7 @@ class StreamManager : public QObject {
   void snapshotsUpdated(const std::set<MessageId>* ids, bool needs_rebuild);
   void sourcesUpdated(const SourceSet& s);
   void qLogLoaded(std::shared_ptr<LogReader> qlog);
+  void huntChanged(HuntPhase phase);
 
  private:
   StreamManager();
